@@ -94,52 +94,28 @@ label{font-size:13px;color:#555}
 
 <div class="container">
 
-<!-- LOGIN -->
-
 <div id="login" class="card">
 <h2>Admin Login</h2>
-
 <label>Email</label>
-<input id="email" type="email"
-placeholder="Enter email">
-
+<input id="email" type="email" placeholder="Enter email">
 <label>Password</label>
-<input id="password" type="password"
-placeholder="Enter password">
-
+<input id="password" type="password" placeholder="Enter password">
 <button id="loginBtn">Login</button>
 <p id="loginMsg" class="small"></p>
 </div>
-
-<!-- DASHBOARD -->
 
 <div id="dashboard" class="hidden">
 
 <div class="row">
 <h3 id="welcome">Dashboard</h3>
-<button class="secondary" id="logoutBtn">
-Logout
-</button>
+<button class="secondary" id="logoutBtn">Logout</button>
 </div>
 
 <div class="stats">
-<div class="stat">
-<b id="total">0</b>
-Total Trucks
+<div class="stat"><b id="total">0</b>Total Trucks</div>
+<div class="stat"><b id="loading">0</b>Loading</div>
+<div class="stat"><b id="dispatched">0</b>Dispatched</div>
 </div>
-
-<div class="stat">
-<b id="loading">0</b>
-Loading
-</div>
-
-<div class="stat">
-<b id="dispatched">0</b>
-Dispatched
-</div>
-</div>
-
-<!-- NEW TRUCK -->
 
 <div class="card">
 <h3>➕ New Truck Entry</h3>
@@ -151,8 +127,7 @@ Dispatched
 <input id="driver" placeholder="Driver name">
 
 <label>Driver Mobile</label>
-<input id="mobile" type="tel"
-placeholder="10 digit mobile number">
+<input id="mobile" type="tel" placeholder="10 digit mobile number">
 
 <label>Material</label>
 <select id="material">
@@ -184,12 +159,9 @@ placeholder="10 digit mobile number">
 <p id="entryMsg" class="small"></p>
 </div>
 
-<!-- RECORDS -->
-
 <div class="card">
 <h3>📋 Truck Records</h3>
-<input id="search"
-placeholder="Search truck number...">
+<input id="search" placeholder="Search truck number...">
 <div id="records"></div>
 </div>
 
@@ -219,9 +191,6 @@ updateDoc,
 deleteDoc
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
-
-/* FIREBASE CONFIG */
-
 const firebaseConfig = {
 apiKey: "AIzaSyCDMmn_ZbFV2AgIBJ7xAqbWNsYdjztNoZ8",
 authDomain: "geeta-truck-manager.firebaseapp.com",
@@ -241,285 +210,206 @@ const $ = id => document.getElementById(id);
 let currentUser = null;
 let trucks = [];
 let unsubscribe = null;
-
-
-/* SAFE TEXT */
+let authCheckRunning = false;
 
 function safe(value){
-return String(value ?? "").replace(/[&<>"']/g,c=>({
-"&":"&amp;",
-"<":"&lt;",
-">":"&gt;",
-'"':"&quot;",
-"'":"&#39;"
-}[c]));
+ return String(value ?? "").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
 }
-
 
 /* LOGIN */
 
 $("loginBtn").addEventListener("click",async()=>{
+ const email=$("email").value.trim();
+ const password=$("password").value;
 
-const email = $("email").value.trim();
-const password = $("password").value;
+ if(!email || !password){
+  $("loginMsg").innerText="Enter email and password.";
+  return;
+ }
 
-if(!email || !password){
-$("loginMsg").innerText="Enter email and password.";
-return;
-}
+ $("loginBtn").disabled=true;
+ $("loginMsg").innerText="Checking login...";
 
-$("loginBtn").disabled=true;
-$("loginMsg").innerText="Checking login...";
-
-try{
-
-await signInWithEmailAndPassword(
-auth,email,password
-);
-
-$("loginMsg").innerText="Login successful.";
-
-}catch(error){
-
-$("loginMsg").innerText=
-"Login failed: "+error.message;
-
-}finally{
-
-$("loginBtn").disabled=false;
-
-}
-
+ try{
+  await signInWithEmailAndPassword(auth,email,password);
+ }catch(error){
+  $("loginMsg").innerText="Login failed: "+error.message;
+ }finally{
+  $("loginBtn").disabled=false;
+ }
 });
-
 
 /* LOGOUT */
 
 $("logoutBtn").addEventListener("click",async()=>{
-
-try{
-await signOut(auth);
-}catch(error){
-alert(error.message);
-}
-
+ try{
+  if(unsubscribe) unsubscribe();
+  unsubscribe=null;
+  currentUser=null;
+  await signOut(auth);
+ }catch(error){
+  alert(error.message);
+ }
 });
 
-
-/* AUTHENTICATION AND ADMIN CHECK */
+/* ADMIN AUTH CHECK */
 
 onAuthStateChanged(auth,async user=>{
 
-if(unsubscribe){
-unsubscribe();
-unsubscribe=null;
-}
+ if(authCheckRunning)return;
+ authCheckRunning=true;
 
-currentUser=null;
-trucks=[];
+ try{
 
-$("dashboard").classList.add("hidden");
+  if(unsubscribe){
+   unsubscribe();
+   unsubscribe=null;
+  }
 
-if(!user){
-$("login").classList.remove("hidden");
-return;
-}
+  currentUser=null;
+  trucks=[];
+  $("dashboard").classList.add("hidden");
 
-$("loginMsg").innerText="Checking Admin access...";
+  if(!user){
+   $("login").classList.remove("hidden");
+   $("loginMsg").innerText="";
+   return;
+  }
 
-try{
+  $("loginMsg").innerText="Checking Admin access...";
 
-// IMPORTANT: ADMIN COLLECTION
+  // IMPORTANT: YOUR ADMIN RECORD IS IN USERS COLLECTION
+  const adminRef=doc(db,"users",user.uid);
+  const adminSnap=await getDoc(adminRef);
 
-const adminRef=doc(db,"admins",user.uid);
-const adminSnap=await getDoc(adminRef);
+  if(!adminSnap.exists() ||
+     String(adminSnap.data().role || "").trim().toLowerCase()!=="admin"){
 
-if(!adminSnap.exists() ||
-adminSnap.data().role!=="admin"){
+   $("loginMsg").innerText=
+   "Admin access not found. Check UID and users record.";
 
-$("loginMsg").innerText=
-"Admin access not found. Check Admin UID.";
+   await signOut(auth);
+   return;
+  }
 
-await signOut(auth);
-return;
+  // ADMIN VERIFIED
+  currentUser=user;
 
-}
+  $("login").classList.add("hidden");
+  $("dashboard").classList.remove("hidden");
 
-// ADMIN VERIFIED
+  $("welcome").innerText=
+  "Welcome, "+(adminSnap.data().name || user.email);
 
-currentUser=user;
+  // LIVE TRUCK RECORDS
+  unsubscribe=onSnapshot(
+   collection(db,"trucks"),
+   snapshot=>{
+    trucks=snapshot.docs.map(d=>({
+     id:d.id,
+     ...d.data()
+    }));
+    render();
+   },
+   error=>{
+    alert("Database error: "+error.message);
+   }
+  );
 
-$("login").classList.add("hidden");
-$("dashboard").classList.remove("hidden");
-
-$("welcome").innerText=
-"Welcome, "+
-(adminSnap.data().name || user.email);
-
-
-// LIVE TRUCK RECORDS
-
-unsubscribe=onSnapshot(
-collection(db,"trucks"),
-
-snapshot=>{
-
-trucks=snapshot.docs.map(d=>({
-id:d.id,
-...d.data()
-}));
-
-render();
-
-},
-
-error=>{
-
-alert("Database error: "+error.message);
-
-}
-
-);
-
-}catch(error){
-
-alert("Access error: "+error.message);
-
-await signOut(auth);
-
-}
-
+ }catch(error){
+  $("loginMsg").innerText="Access error: "+error.message;
+  if(auth.currentUser) await signOut(auth);
+ }finally{
+  authCheckRunning=false;
+ }
 });
-
 
 /* SAVE TRUCK */
 
 $("saveBtn").addEventListener("click",async()=>{
 
-if(!currentUser)return;
+ if(!currentUser)return;
 
-const no=$("truckNo").value.trim().toUpperCase();
-const driver=$("driver").value.trim();
-const mobile=$("mobile").value.trim();
-const destination=$("destination").value.trim();
+ const no=$("truckNo").value.trim().toUpperCase();
+ const driver=$("driver").value.trim();
+ const mobile=$("mobile").value.trim();
+ const destination=$("destination").value.trim();
 
-if(!no || !driver || !mobile || !destination){
+ if(!no || !driver || !mobile || !destination){
+  $("entryMsg").innerText="Fill all required details.";
+  return;
+ }
 
-$("entryMsg").innerText=
-"Fill all required details.";
+ if(!/^[0-9]{10}$/.test(mobile)){
+  $("entryMsg").innerText="Enter valid 10 digit mobile.";
+  return;
+ }
 
-return;
+ if(trucks.some(t=>
+  (t.truckNumber || t.no || "").toUpperCase()===no
+ )){
+  $("entryMsg").innerText="Truck already exists.";
+  return;
+ }
 
-}
+ $("saveBtn").disabled=true;
+ $("entryMsg").innerText="Saving...";
 
-if(!/^[0-9]{10}$/.test(mobile)){
+ try{
 
-$("entryMsg").innerText=
-"Enter valid 10 digit mobile.";
+  await addDoc(collection(db,"trucks"),{
+   truckNumber:no,
+   driverName:driver,
+   mobile:mobile,
+   material:$("material").value,
+   destination:destination,
+   transporter:$("transporter").value.trim(),
+   status:$("status").value,
+   createdBy:currentUser.email,
+   date:new Date().toISOString()
+  });
 
-return;
+  ["truckNo","driver","mobile","destination","transporter"]
+   .forEach(id=>$(id).value="");
 
-}
+  $("entryMsg").innerText="Truck Entry Saved!";
 
-if(trucks.some(t=>
-(t.truckNumber || t.no || "").toUpperCase()===no
-)){
-
-$("entryMsg").innerText=
-"Truck already exists.";
-
-return;
-
-}
-
-$("saveBtn").disabled=true;
-$("entryMsg").innerText="Saving...";
-
-try{
-
-await addDoc(collection(db,"trucks"),{
-
-truckNumber:no,
-driverName:driver,
-mobile:mobile,
-material:$("material").value,
-destination:destination,
-transporter:$("transporter").value.trim(),
-status:$("status").value,
-createdBy:currentUser.email,
-date:new Date().toISOString()
-
+ }catch(error){
+  $("entryMsg").innerText="Save failed: "+error.message;
+ }finally{
+  $("saveBtn").disabled=false;
+ }
 });
-
-[
-"truckNo",
-"driver",
-"mobile",
-"destination",
-"transporter"
-].forEach(id=>$(id).value="");
-
-$("entryMsg").innerText=
-"Truck Entry Saved!";
-
-}catch(error){
-
-$("entryMsg").innerText=
-"Save failed: "+error.message;
-
-}finally{
-
-$("saveBtn").disabled=false;
-
-}
-
-});
-
 
 /* CHANGE STATUS */
 
 async function changeStatus(id,value){
-
-try{
-
-await updateDoc(doc(db,"trucks",id),{
-status:value
-});
-
-}catch(error){
-
-alert("Status update failed: "+error.message);
-
+ try{
+  await updateDoc(doc(db,"trucks",id),{status:value});
+ }catch(error){
+  alert("Status update failed: "+error.message);
+ }
 }
-
-}
-
 
 /* DELETE TRUCK */
 
 async function deleteTruck(id){
+ if(!confirm("Delete this truck record?"))return;
 
-if(!confirm("Delete this truck record?"))return;
-
-try{
-
-await deleteDoc(doc(db,"trucks",id));
-
-}catch(error){
-
-alert("Delete failed: "+error.message);
-
+ try{
+  await deleteDoc(doc(db,"trucks",id));
+ }catch(error){
+  alert("Delete failed: "+error.message);
+ }
 }
-
-}
-
 
 /* WHATSAPP */
 
 function shareWhatsApp(t){
-
-const msg=
-`GEETA ENTERPRISES - TRUCK UPDATE
+ const msg=
+ `GEETA ENTERPRISES - TRUCK UPDATE
 
 Truck: ${t.truckNumber || t.no}
 Driver: ${t.driverName || t.driver}
@@ -531,133 +421,86 @@ Status: ${t.status}
 
 Geeta Enterprises`;
 
-window.open(
-"https://wa.me/?text="+encodeURIComponent(msg),
-"_blank"
-);
-
+ window.open(
+  "https://wa.me/?text="+encodeURIComponent(msg),
+  "_blank"
+ );
 }
-
 
 /* RENDER RECORDS */
 
 function render(){
 
-if(!currentUser)return;
+ if(!currentUser)return;
 
-const q=$("search").value.toLowerCase();
+ const q=$("search").value.toLowerCase();
 
-$("total").innerText=trucks.length;
+ $("total").innerText=trucks.length;
+ $("loading").innerText=
+  trucks.filter(t=>t.status==="Loading").length;
+ $("dispatched").innerText=
+  trucks.filter(t=>t.status==="Dispatched").length;
 
-$("loading").innerText=
-trucks.filter(t=>t.status==="Loading").length;
+ const list=trucks.filter(t=>
+  (t.truckNumber || t.no || "").toLowerCase().includes(q)
+ );
 
-$("dispatched").innerText=
-trucks.filter(t=>t.status==="Dispatched").length;
+ $("records").innerHTML=list.map(t=>{
 
-const list=trucks.filter(t=>
-(t.truckNumber || t.no || "")
-.toLowerCase().includes(q)
-);
+  const id=safe(t.id);
 
-$("records").innerHTML=list.map(t=>{
+  return `
+  <div class="card truck">
+   <h3>🚛 ${safe(t.truckNumber || t.no)}</h3>
+   <p><b>Driver:</b> ${safe(t.driverName || t.driver)}</p>
+   <p><b>Mobile:</b> ${safe(t.mobile)}</p>
+   <p><b>Material:</b> ${safe(t.material)}</p>
+   <p><b>Destination:</b> ${safe(t.destination)}</p>
+   <p><b>Transporter:</b> ${safe(t.transporter || "-")}</p>
+   <p><b>Entry By:</b> ${safe(t.createdBy)}</p>
+   <p><b>Date:</b> ${safe(t.date)}</p>
 
-const id=safe(t.id);
+   <label>Status</label>
+   <select class="statusSelect" data-id="${id}">
+    ${["Arrived","Loading","Dispatched","Delivered"].map(s=>
+     `<option value="${s}" ${t.status===s?"selected":""}>${s}</option>`
+    ).join("")}
+   </select>
 
-return `
+   <button class="green shareBtn" data-id="${id}">
+    Share on WhatsApp
+   </button>
 
-<div class="card truck">
+   <button class="red deleteBtn" data-id="${id}">
+    Delete Record
+   </button>
+  </div>`;
+ }).join("") || "<p>No truck records found.</p>";
 
-<h3>🚛 ${safe(t.truckNumber || t.no)}</h3>
+ $("records").querySelectorAll(".statusSelect").forEach(el=>{
+  el.addEventListener("change",()=>{
+   changeStatus(el.dataset.id,el.value);
+  });
+ });
 
-<p><b>Driver:</b> ${safe(t.driverName || t.driver)}</p>
+ $("records").querySelectorAll(".deleteBtn").forEach(el=>{
+  el.addEventListener("click",()=>{
+   deleteTruck(el.dataset.id);
+  });
+ });
 
-<p><b>Mobile:</b> ${safe(t.mobile)}</p>
-
-<p><b>Material:</b> ${safe(t.material)}</p>
-
-<p><b>Destination:</b> ${safe(t.destination)}</p>
-
-<p><b>Transporter:</b> ${safe(t.transporter || "-")}</p>
-
-<p><b>Entry By:</b> ${safe(t.createdBy)}</p>
-
-<p><b>Date:</b> ${safe(t.date)}</p>
-
-<label>Status</label>
-
-<select class="statusSelect" data-id="${id}">
-
-${["Arrived","Loading","Dispatched","Delivered"].map(s=>
-`<option value="${s}" ${t.status===s?"selected":""}>${s}</option>`
-).join("")}
-
-</select>
-
-<button class="green shareBtn" data-id="${id}">
-Share on WhatsApp
-</button>
-
-<button class="red deleteBtn" data-id="${id}">
-Delete Record
-</button>
-
-</div>
-
-`;
-
-}).join("") || "<p>No truck records found.</p>";
-
-
-/* STATUS EVENTS */
-
-$("records").querySelectorAll(".statusSelect")
-.forEach(el=>{
-
-el.addEventListener("change",()=>{
-changeStatus(el.dataset.id,el.value);
-});
-
-});
-
-
-/* DELETE EVENTS */
-
-$("records").querySelectorAll(".deleteBtn")
-.forEach(el=>{
-
-el.addEventListener("click",()=>{
-deleteTruck(el.dataset.id);
-});
-
-});
-
-
-/* WHATSAPP EVENTS */
-
-$("records").querySelectorAll(".shareBtn")
-.forEach(el=>{
-
-el.addEventListener("click",()=>{
-
-const truck=trucks.find(t=>
-t.id===el.dataset.id
-);
-
-if(truck)shareWhatsApp(truck);
-
-});
-
-});
-
+ $("records").querySelectorAll(".shareBtn").forEach(el=>{
+  el.addEventListener("click",()=>{
+   const truck=trucks.find(t=>t.id===el.dataset.id);
+   if(truck)shareWhatsApp(truck);
+  });
+ });
 }
-
 
 /* SEARCH */
 
 $("search").addEventListener("input",render);
 
 </script>
-
 </body>
 </html>
