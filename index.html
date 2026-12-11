@@ -52,7 +52,11 @@ button:disabled{opacity:.5}
 .green{background:#18864b}
 .red{background:#c0392b}
 .hidden{display:none!important}
-.small{font-size:13px;color:#666}
+.small{
+ font-size:13px;
+ color:#666;
+ overflow-wrap:anywhere;
+}
 .stats{
  display:grid;
  grid-template-columns:repeat(3,1fr);
@@ -96,10 +100,13 @@ label{font-size:13px;color:#555}
 
 <div id="login" class="card">
 <h2>Admin Login</h2>
+
 <label>Email</label>
 <input id="email" type="email" placeholder="Enter email">
+
 <label>Password</label>
 <input id="password" type="password" placeholder="Enter password">
+
 <button id="loginBtn">Login</button>
 <p id="loginMsg" class="small"></p>
 </div>
@@ -191,6 +198,8 @@ updateDoc,
 deleteDoc
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
+/* FIREBASE CONFIG */
+
 const firebaseConfig = {
 apiKey: "AIzaSyCDMmn_ZbFV2AgIBJ7xAqbWNsYdjztNoZ8",
 authDomain: "geeta-truck-manager.firebaseapp.com",
@@ -210,17 +219,24 @@ const $ = id => document.getElementById(id);
 let currentUser = null;
 let trucks = [];
 let unsubscribe = null;
-let authCheckRunning = false;
+let authVersion = 0;
+
+/* SAFE TEXT */
 
 function safe(value){
  return String(value ?? "").replace(/[&<>"']/g,c=>({
- "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  "&":"&amp;",
+  "<":"&lt;",
+  ">":"&gt;",
+  '"':"&quot;",
+  "'":"&#39;"
  }[c]));
 }
 
 /* LOGIN */
 
 $("loginBtn").addEventListener("click",async()=>{
+
  const email=$("email").value.trim();
  const password=$("password").value;
 
@@ -233,33 +249,28 @@ $("loginBtn").addEventListener("click",async()=>{
  $("loginMsg").innerText="Checking login...";
 
  try{
+
   await signInWithEmailAndPassword(auth,email,password);
+
+  $("loginMsg").innerText="Login successful. Checking Admin...";
+
  }catch(error){
-  $("loginMsg").innerText="Login failed: "+error.message;
+
+  $("loginMsg").innerText=
+   "Error Code: "+error.code+
+   " | Message: "+error.message;
+
  }finally{
+
   $("loginBtn").disabled=false;
+
  }
+
 });
 
 /* LOGOUT */
 
 $("logoutBtn").addEventListener("click",async()=>{
- try{
-  if(unsubscribe) unsubscribe();
-  unsubscribe=null;
-  currentUser=null;
-  await signOut(auth);
- }catch(error){
-  alert(error.message);
- }
-});
-
-/* ADMIN AUTH CHECK */
-
-onAuthStateChanged(auth,async user=>{
-
- if(authCheckRunning)return;
- authCheckRunning=true;
 
  try{
 
@@ -269,61 +280,120 @@ onAuthStateChanged(auth,async user=>{
   }
 
   currentUser=null;
-  trucks=[];
-  $("dashboard").classList.add("hidden");
+  await signOut(auth);
 
-  if(!user){
-   $("login").classList.remove("hidden");
-   $("loginMsg").innerText="";
-   return;
-  }
+ }catch(error){
 
-  $("loginMsg").innerText="Checking Admin access...";
+  alert("Logout failed: "+error.message);
 
-  // IMPORTANT: YOUR ADMIN RECORD IS IN USERS COLLECTION
+ }
+
+});
+
+/* ADMIN AUTH CHECK */
+
+onAuthStateChanged(auth,async user=>{
+
+ const version=++authVersion;
+
+ if(unsubscribe){
+  unsubscribe();
+  unsubscribe=null;
+ }
+
+ currentUser=null;
+ trucks=[];
+
+ $("dashboard").classList.add("hidden");
+
+ if(!user){
+  $("login").classList.remove("hidden");
+  return;
+ }
+
+ $("loginMsg").innerText="Checking Admin access...";
+
+ try{
+
+  // ADMIN RECORD IS IN USERS COLLECTION
+
   const adminRef=doc(db,"users",user.uid);
   const adminSnap=await getDoc(adminRef);
 
-  if(!adminSnap.exists() ||
-     String(adminSnap.data().role || "").trim().toLowerCase()!=="admin"){
+  // Ignore old authentication callbacks
+
+  if(version!==authVersion)return;
+
+  if(!adminSnap.exists()){
 
    $("loginMsg").innerText=
-   "Admin access not found. Check UID and users record.";
+    "Admin document not found. Check users Document ID.";
 
    await signOut(auth);
    return;
+
+  }
+
+  const adminData=adminSnap.data();
+
+  if(String(adminData.role || "").trim().toLowerCase()!=="admin"){
+
+   $("loginMsg").innerText=
+    "Admin role not found. Check role field value.";
+
+   await signOut(auth);
+   return;
+
   }
 
   // ADMIN VERIFIED
+
   currentUser=user;
 
   $("login").classList.add("hidden");
   $("dashboard").classList.remove("hidden");
 
   $("welcome").innerText=
-  "Welcome, "+(adminSnap.data().name || user.email);
+   "Welcome, "+(adminData.name || user.email);
 
   // LIVE TRUCK RECORDS
+
   unsubscribe=onSnapshot(
    collection(db,"trucks"),
+
    snapshot=>{
+
     trucks=snapshot.docs.map(d=>({
      id:d.id,
      ...d.data()
     }));
+
     render();
+
    },
+
    error=>{
-    alert("Database error: "+error.message);
+
+    $("entryMsg").innerText=
+     "Database Error: "+error.code+" | "+error.message;
+
    }
   );
 
  }catch(error){
-  $("loginMsg").innerText="Access error: "+error.message;
-  if(auth.currentUser) await signOut(auth);
- }finally{
-  authCheckRunning=false;
+
+  if(version!==authVersion)return;
+
+  $("loginMsg").innerText=
+   "Access Error Code: "+error.code+
+   " | Message: "+error.message;
+
+  if(auth.currentUser){
+   await signOut(auth);
+  }
+
  }
+
 });
 
 /* SAVE TRUCK */
@@ -371,43 +441,69 @@ $("saveBtn").addEventListener("click",async()=>{
    date:new Date().toISOString()
   });
 
-  ["truckNo","driver","mobile","destination","transporter"]
-   .forEach(id=>$(id).value="");
+  [
+   "truckNo",
+   "driver",
+   "mobile",
+   "destination",
+   "transporter"
+  ].forEach(id=>$(id).value="");
 
   $("entryMsg").innerText="Truck Entry Saved!";
 
  }catch(error){
-  $("entryMsg").innerText="Save failed: "+error.message;
+
+  $("entryMsg").innerText=
+   "Save Error: "+error.code+" | "+error.message;
+
  }finally{
+
   $("saveBtn").disabled=false;
+
  }
+
 });
 
 /* CHANGE STATUS */
 
 async function changeStatus(id,value){
+
  try{
-  await updateDoc(doc(db,"trucks",id),{status:value});
+
+  await updateDoc(doc(db,"trucks",id),{
+   status:value
+  });
+
  }catch(error){
-  alert("Status update failed: "+error.message);
+
+  alert("Status Error: "+error.code+" | "+error.message);
+
  }
+
 }
 
 /* DELETE TRUCK */
 
 async function deleteTruck(id){
+
  if(!confirm("Delete this truck record?"))return;
 
  try{
+
   await deleteDoc(doc(db,"trucks",id));
+
  }catch(error){
-  alert("Delete failed: "+error.message);
+
+  alert("Delete Error: "+error.code+" | "+error.message);
+
  }
+
 }
 
 /* WHATSAPP */
 
 function shareWhatsApp(t){
+
  const msg=
  `GEETA ENTERPRISES - TRUCK UPDATE
 
@@ -425,6 +521,7 @@ Geeta Enterprises`;
   "https://wa.me/?text="+encodeURIComponent(msg),
   "_blank"
  );
+
 }
 
 /* RENDER RECORDS */
@@ -436,13 +533,16 @@ function render(){
  const q=$("search").value.toLowerCase();
 
  $("total").innerText=trucks.length;
+
  $("loading").innerText=
   trucks.filter(t=>t.status==="Loading").length;
+
  $("dispatched").innerText=
   trucks.filter(t=>t.status==="Dispatched").length;
 
  const list=trucks.filter(t=>
-  (t.truckNumber || t.no || "").toLowerCase().includes(q)
+  (t.truckNumber || t.no || "")
+   .toLowerCase().includes(q)
  );
 
  $("records").innerHTML=list.map(t=>{
@@ -450,8 +550,11 @@ function render(){
   const id=safe(t.id);
 
   return `
+
   <div class="card truck">
+
    <h3>🚛 ${safe(t.truckNumber || t.no)}</h3>
+
    <p><b>Driver:</b> ${safe(t.driverName || t.driver)}</p>
    <p><b>Mobile:</b> ${safe(t.mobile)}</p>
    <p><b>Material:</b> ${safe(t.material)}</p>
@@ -461,10 +564,13 @@ function render(){
    <p><b>Date:</b> ${safe(t.date)}</p>
 
    <label>Status</label>
+
    <select class="statusSelect" data-id="${id}">
+
     ${["Arrived","Loading","Dispatched","Delivered"].map(s=>
      `<option value="${s}" ${t.status===s?"selected":""}>${s}</option>`
     ).join("")}
+
    </select>
 
    <button class="green shareBtn" data-id="${id}">
@@ -474,27 +580,40 @@ function render(){
    <button class="red deleteBtn" data-id="${id}">
     Delete Record
    </button>
-  </div>`;
+
+  </div>
+
+  `;
+
  }).join("") || "<p>No truck records found.</p>";
 
- $("records").querySelectorAll(".statusSelect").forEach(el=>{
+ $("records").querySelectorAll(".statusSelect")
+ .forEach(el=>{
   el.addEventListener("change",()=>{
    changeStatus(el.dataset.id,el.value);
   });
  });
 
- $("records").querySelectorAll(".deleteBtn").forEach(el=>{
+ $("records").querySelectorAll(".deleteBtn")
+ .forEach(el=>{
   el.addEventListener("click",()=>{
    deleteTruck(el.dataset.id);
   });
  });
 
- $("records").querySelectorAll(".shareBtn").forEach(el=>{
+ $("records").querySelectorAll(".shareBtn")
+ .forEach(el=>{
   el.addEventListener("click",()=>{
-   const truck=trucks.find(t=>t.id===el.dataset.id);
+
+   const truck=trucks.find(t=>
+    t.id===el.dataset.id
+   );
+
    if(truck)shareWhatsApp(truck);
+
   });
  });
+
 }
 
 /* SEARCH */
