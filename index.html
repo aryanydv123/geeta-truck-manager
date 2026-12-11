@@ -1,0 +1,249 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geeta Truck Manager</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f3f4f6;color:#222}
+header{background:#e87519;color:white;padding:20px}
+header h2{margin:0}
+header p{margin:5px 0 0}
+.container{padding:15px;max-width:700px;margin:auto}
+.card{background:white;padding:16px;border-radius:13px;margin:12px 0;box-shadow:0 2px 8px #0001}
+input,select,button{width:100%;padding:13px;margin:7px 0;border:1px solid #ddd;border-radius:8px;font-size:15px}
+button{background:#e87519;color:white;border:0;font-weight:bold;cursor:pointer}
+.secondary{background:#333}
+.green{background:#18864b}
+.red{background:#c0392b}
+.small{font-size:13px;color:#666}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{text-align:center;background:#fff;padding:13px 5px;border-radius:10px}
+.stat b{display:block;font-size:23px;color:#e87519}
+.truck{border-left:5px solid #e87519}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.row button{width:auto;padding:9px}
+.hidden{display:none}
+h3{margin-top:5px}
+label{font-size:13px;color:#555}
+</style>
+</head>
+<body>
+
+<header>
+<h2>🚛 GEETA TRUCK MANAGER</h2>
+<p>Iron & Steel | Truck Dispatch System</p>
+</header>
+
+<div class="container">
+
+<div id="login" class="card">
+<h2>Login</h2>
+<label>Select User</label>
+<select id="username">
+<option value="Anand Khandelwal">Anand Khandelwal (Owner Admin)</option>
+<option value="Aditya Khandelwal">Aditya Khandelwal (Owner Admin)</option>
+<option value="Staff 1">Staff 1</option>
+<option value="Staff 2">Staff 2</option>
+</select>
+<label>Enter PIN</label>
+<input id="pin" type="password" placeholder="Enter your PIN">
+<button onclick="loginUser()">Login</button>
+<p class="small">Demo PIN: Anand 2580 | Aditya 3690 | Staff 1: 1111 | Staff 2: 2222</p>
+</div>
+
+<div id="dashboard" class="hidden">
+<div class="row">
+<h3 id="welcome">Dashboard</h3>
+<button class="secondary" onclick="logout()">Logout</button>
+</div>
+
+<div class="stats">
+<div class="stat"><b id="total">0</b>Total Trucks</div>
+<div class="stat"><b id="loading">0</b>Loading</div>
+<div class="stat"><b id="dispatched">0</b>Dispatched</div>
+</div>
+
+<div class="card">
+<h3>➕ New Truck Entry</h3>
+<label>Truck Number</label>
+<input id="truckNo" placeholder="MP09 AB 1234">
+<label>Driver Name</label>
+<input id="driver" placeholder="Driver name">
+<label>Driver Mobile</label>
+<input id="mobile" type="tel" placeholder="10 digit mobile number">
+<label>Material</label>
+<select id="material">
+<option>HR Sheet</option>
+<option>Chequered Sheet</option>
+<option>Angle</option>
+<option>Channel</option>
+<option>Beam</option>
+<option>Plate</option>
+<option>Pipe</option>
+<option>Other</option>
+</select>
+<label>Destination</label>
+<input id="destination" placeholder="Destination">
+<label>Transporter</label>
+<input id="transporter" placeholder="Transporter name">
+<label>Vehicle Status</label>
+<select id="status">
+<option>Arrived</option>
+<option>Loading</option>
+<option>Dispatched</option>
+<option>Delivered</option>
+</select>
+<button onclick="addTruck()">Save Truck Entry</button>
+</div>
+
+<div class="card">
+<h3>📋 Truck Records</h3>
+<input id="search" placeholder="Search truck number..." oninput="render()">
+<div id="records"></div>
+</div>
+</div>
+</div>
+
+<script>
+const users={
+"Anand Khandelwal":{pin:"2580",role:"Admin"},
+"Aditya Khandelwal":{pin:"3690",role:"Admin"},
+"Staff 1":{pin:"1111",role:"Staff"},
+"Staff 2":{pin:"2222",role:"Staff"}
+};
+
+let currentUser=null;
+let trucks=JSON.parse(localStorage.getItem("geetaTrucks")||"[]");
+
+function loginUser(){
+let name=document.getElementById("username").value;
+let pin=document.getElementById("pin").value;
+if(users[name].pin!==pin){
+alert("Wrong PIN");
+return;
+}
+currentUser={name,role:users[name].role};
+document.getElementById("login").classList.add("hidden");
+document.getElementById("dashboard").classList.remove("hidden");
+document.getElementById("welcome").innerText="Welcome, "+name;
+render();
+}
+
+function logout(){
+currentUser=null;
+document.getElementById("dashboard").classList.add("hidden");
+document.getElementById("login").classList.remove("hidden");
+document.getElementById("pin").value="";
+}
+
+function save(){
+localStorage.setItem("geetaTrucks",JSON.stringify(trucks));
+}
+
+function addTruck(){
+let no=document.getElementById("truckNo").value.trim().toUpperCase();
+let driver=document.getElementById("driver").value.trim();
+let mobile=document.getElementById("mobile").value.trim();
+let destination=document.getElementById("destination").value.trim();
+
+if(!no||!driver||!mobile||!destination){
+alert("Please fill all required details");
+return;
+}
+if(!/^[0-9]{10}$/.test(mobile)){
+alert("Enter valid 10 digit mobile number");
+return;
+}
+if(trucks.some(t=>t.no===no)){
+alert("This truck number already exists");
+return;
+}
+
+trucks.unshift({
+id:Date.now(),
+no,
+driver,
+mobile,
+material:document.getElementById("material").value,
+destination,
+transporter:document.getElementById("transporter").value,
+status:document.getElementById("status").value,
+createdBy:currentUser.name,
+date:new Date().toLocaleString()
+});
+
+save();
+["truckNo","driver","mobile","destination","transporter"].forEach(id=>document.getElementById(id).value="");
+render();
+alert("Truck Entry Saved!");
+}
+
+function changeStatus(id,value){
+let t=trucks.find(x=>x.id===id);
+if(!t)return;
+t.status=value;
+save();
+render();
+}
+
+function deleteTruck(id){
+if(currentUser.role!=="Admin"){
+alert("Only Owners can delete records");
+return;
+}
+if(!confirm("Delete this truck record?"))return;
+trucks=trucks.filter(t=>t.id!==id);
+save();
+render();
+}
+
+function shareWhatsApp(t){
+let msg=`GEETA ENTERPRISES - TRUCK UPDATE
+
+Truck: ${t.no}
+Driver: ${t.driver}
+Mobile: ${t.mobile}
+Material: ${t.material}
+Destination: ${t.destination}
+Transporter: ${t.transporter}
+Status: ${t.status}
+
+For updates contact Geeta Enterprises.`;
+
+window.open("https://wa.me/?text="+encodeURIComponent(msg),"_blank");
+}
+
+function render(){
+let q=document.getElementById("search").value.toLowerCase();
+document.getElementById("total").innerText=trucks.length;
+document.getElementById("loading").innerText=trucks.filter(t=>t.status==="Loading").length;
+document.getElementById("dispatched").innerText=trucks.filter(t=>t.status==="Dispatched").length;
+
+let list=trucks.filter(t=>t.no.toLowerCase().includes(q));
+document.getElementById("records").innerHTML=list.map(t=>`
+<div class="card truck">
+<h3>🚛 ${t.no}</h3>
+<p><b>Driver:</b> ${t.driver}</p>
+<p><b>Mobile:</b> ${t.mobile}</p>
+<p><b>Material:</b> ${t.material}</p>
+<p><b>Destination:</b> ${t.destination}</p>
+<p><b>Transporter:</b> ${t.transporter||"-"}</p>
+<p><b>Entry By:</b> ${t.createdBy}</p>
+<p><b>Date:</b> ${t.date}</p>
+<label>Status</label>
+<select onchange="changeStatus(${t.id},this.value)">
+${["Arrived","Loading","Dispatched","Delivered"].map(s=>
+`<option ${t.status===s?"selected":""}>${s}</option>`).join("")}
+</select>
+<button class="green" onclick="shareWhatsApp(${t.id})">Share on WhatsApp</button>
+${currentUser.role==="Admin"?`<button class="red" onclick="deleteTruck(${t.id})">Delete Record</button>`:""}
+</div>
+`).join("")||"<p>No truck records found.</p>";
+}
+</script>
+</body>
+                    </html>
+                    
