@@ -83,7 +83,6 @@ button:disabled{opacity:.5}
 .row button{width:auto}
 label{font-size:13px;color:#555}
 @media(max-width:400px){
- .stats{grid-template-columns:repeat(3,1fr)}
  .stat b{font-size:19px}
 }
 </style>
@@ -257,8 +256,7 @@ $("loginBtn").addEventListener("click",async()=>{
  }catch(error){
 
   $("loginMsg").innerText=
-   "Error Code: "+error.code+
-   " | Message: "+error.message;
+   "Login Error: "+error.code+" | "+error.message;
 
  }finally{
 
@@ -272,21 +270,13 @@ $("loginBtn").addEventListener("click",async()=>{
 
 $("logoutBtn").addEventListener("click",async()=>{
 
- try{
-
-  if(unsubscribe){
-   unsubscribe();
-   unsubscribe=null;
-  }
-
-  currentUser=null;
-  await signOut(auth);
-
- }catch(error){
-
-  alert("Logout failed: "+error.message);
-
+ if(unsubscribe){
+  unsubscribe();
+  unsubscribe=null;
  }
+
+ currentUser=null;
+ await signOut(auth);
 
 });
 
@@ -315,19 +305,22 @@ onAuthStateChanged(auth,async user=>{
 
  try{
 
-  // ADMIN RECORD IS IN USERS COLLECTION
+  // CHECK AUTHENTICATED USER UID
 
   const adminRef=doc(db,"users",user.uid);
   const adminSnap=await getDoc(adminRef);
 
-  // Ignore old authentication callbacks
-
   if(version!==authVersion)return;
+
+  // DOCUMENT NOT FOUND
 
   if(!adminSnap.exists()){
 
    $("loginMsg").innerText=
-    "Admin document not found. Check users Document ID.";
+    "DOCUMENT NOT FOUND\n"+
+    "UID: "+user.uid+
+    "\nProject: "+app.options.projectId+
+    "\nCollection: users";
 
    await signOut(auth);
    return;
@@ -336,10 +329,14 @@ onAuthStateChanged(auth,async user=>{
 
   const adminData=adminSnap.data();
 
+  // CHECK ADMIN ROLE
+
   if(String(adminData.role || "").trim().toLowerCase()!=="admin"){
 
    $("loginMsg").innerText=
-    "Admin role not found. Check role field value.";
+    "ROLE ERROR\n"+
+    "UID: "+user.uid+
+    "\nCurrent Role: "+String(adminData.role || "Missing");
 
    await signOut(auth);
    return;
@@ -356,12 +353,16 @@ onAuthStateChanged(auth,async user=>{
   $("welcome").innerText=
    "Welcome, "+(adminData.name || user.email);
 
+  $("loginMsg").innerText="";
+
   // LIVE TRUCK RECORDS
 
   unsubscribe=onSnapshot(
    collection(db,"trucks"),
 
    snapshot=>{
+
+    if(version!==authVersion)return;
 
     trucks=snapshot.docs.map(d=>({
      id:d.id,
@@ -375,7 +376,8 @@ onAuthStateChanged(auth,async user=>{
    error=>{
 
     $("entryMsg").innerText=
-     "Database Error: "+error.code+" | "+error.message;
+     "Database Error: "+error.code+
+     " | "+error.message;
 
    }
   );
@@ -385,8 +387,9 @@ onAuthStateChanged(auth,async user=>{
   if(version!==authVersion)return;
 
   $("loginMsg").innerText=
-   "Access Error Code: "+error.code+
-   " | Message: "+error.message;
+   "Access Error: "+error.code+
+   " | "+error.message+
+   "\nUID: "+user.uid;
 
   if(auth.currentUser){
    await signOut(auth);
@@ -468,6 +471,8 @@ $("saveBtn").addEventListener("click",async()=>{
 
 async function changeStatus(id,value){
 
+ if(!currentUser)return;
+
  try{
 
   await updateDoc(doc(db,"trucks",id),{
@@ -485,6 +490,8 @@ async function changeStatus(id,value){
 /* DELETE TRUCK */
 
 async function deleteTruck(id){
+
+ if(!currentUser)return;
 
  if(!confirm("Delete this truck record?"))return;
 
@@ -566,11 +573,9 @@ function render(){
    <label>Status</label>
 
    <select class="statusSelect" data-id="${id}">
-
     ${["Arrived","Loading","Dispatched","Delivered"].map(s=>
      `<option value="${s}" ${t.status===s?"selected":""}>${s}</option>`
     ).join("")}
-
    </select>
 
    <button class="green shareBtn" data-id="${id}">
@@ -604,13 +609,8 @@ function render(){
  $("records").querySelectorAll(".shareBtn")
  .forEach(el=>{
   el.addEventListener("click",()=>{
-
-   const truck=trucks.find(t=>
-    t.id===el.dataset.id
-   );
-
+   const truck=trucks.find(t=>t.id===el.dataset.id);
    if(truck)shareWhatsApp(truck);
-
   });
  });
 
